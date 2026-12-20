@@ -1,0 +1,10 @@
+# your own videos, downloads and renders stay on your laptop
+masuk/*
+siap/*
+rujukan/*
+broll/*
+muzik/*
+!*/.keep
+!muzik/BACA.txt
+*.words.json
+__pycache__/
