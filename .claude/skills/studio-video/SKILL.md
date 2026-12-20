@@ -44,7 +44,7 @@ If the raw video has no hook or no CTA, say so kindly and suggest re-recording j
 6. Render once (creator style is the default):
    `studio.py edit masuk/<file> --hook "3 sarapan untuk turun berat" --cta "Komen SARAPAN untuk menu penuh" --keywords ayam,telur,tempe --fix "you allah=you all,tempir=tempe" --music muzik/<file>.mp3 --also-45 --lang ms`
    What it does: cuts pauses over 0.3 s (never inside a word), changes framing only at sentence starts and tip words ("yang pertama/kedua"), follows the face every frame (eyes at about 1/3 from the top, backs off when hands move), bold Montserrat captions in short phrases, one yellow keyword, full-screen B-roll at the word (at least 4 s apart, slow push-in, soft whoosh), music ducked, -15 LUFS.
-   Options: `--gap 0.5` cuts less; `--no-cut` keeps pauses (emotional stories); `--music-vol 0.1` quieter music; `--style tebal` = old simple style without face tracking.
+   Options: `--gap 0.5` cuts less; `--no-cut` keeps pauses (emotional stories); `--keep-fillers` keeps "em/uh"; `--shot-secs 4` changes framing less often; `--music-vol 0.1` quieter music; `--style tebal` = old simple style without face tracking (only that style uses `--zoom` and `--no-upper`).
    Good B-roll habits: max one clip every 10-15 s, only for things she names (food, shake, scale), clips that match what is said (egg whites, not yolks), own footage first.
 7. Tell the user where the files are (`siap/<name>_9x16.mp4`, `_4x5.mp4`, `_caption.srt`) and the before/after length from `_laporan.json`. Ask them to watch it fully once on the phone before posting.
 8. Never post. The user watches it and posts themselves.

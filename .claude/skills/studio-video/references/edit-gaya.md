@@ -8,7 +8,7 @@
 | Talking head + B-roll the noun | Belly-fat coach (1.6M) | Default settings + B-roll files named after each food you mention |
 | Family story + numbered steps | Son and 62-year-old mum (993k) | `--gap 0.6`, hook = the result + who, B-roll of the family (with permission) |
 | Same outfit transformation | 105→58 kg (496k) | Photos only: dates + weights as on-screen text; add "Hasil setiap orang berbeza" |
-| Podcast sit-down, 2 angles | Weight gain doctor (439k) | Default `--zoom 1.12` fakes a second angle on every other cut |
+| Podcast sit-down, 2 angles | Weight gain doctor (439k) | Default creator style already switches wide/medium/close on the face; with `--style tebal`, `--zoom 1.12` fakes a second angle on every other cut |
 | Answer the objection | Herbalife coach on "pyramid scheme" (396k) | Hook = the real question people ask; product/proof shots as B-roll |
 | (N) signs, one take | Malaysian coach, 8 signs (221k) | `--style kotak`, hook "(8) TANDA ...", `--no-cut` |
 | Own result in first 20 s | Malaysian coach, beginner diet (189k) | `--style tebal --no-upper`, keyword = your number |

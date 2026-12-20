@@ -21,6 +21,7 @@ YELLOW = "&H001FD2FF"
 #   the head (TITLE_Y) · picture cards in the chest zone (CARD_Y) · keep right 150 px and bottom 22% clear
 #   (like/comment buttons and the description).
 CAP_Y, TITLE_Y, CARD_Y = 1190, 300, 1290
+CROP45_Y = 200   # top of the 4:5 window; the centre (285) would clip the hook/CTA box
 FILLERS = {"em", "emm", "erm", "uh", "uhh", "um", "umm", "aa", "aaa", "ah", "eh", "hmm", "mm"}
 STYLES = {
     # "creator" = looks hand-edited: clean lowercase phrase, soft shadow, one yellow keyword (default)
@@ -93,18 +94,27 @@ def cmd_setup(a):
             __import__(mod); print(pkg + ": OK")
         except ImportError:
             print("Installing " + pkg + " ...")
-            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--user", pkg])
+            if subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--user", pkg]).returncode != 0:
+                print("! Could not install " + pkg + ". Check your internet, then run setup again."); ok = False
+    # a first --user install creates the user folder after Python started: add it so the checks below see it
+    import importlib, site
+    site.addsitedir(site.getusersitepackages()); importlib.invalidate_caches()
     try:
         __import__("faster_whisper")
     except Exception as e:
         # a brand-new PyAV can break faster-whisper's import; fall back to an older ready-made wheel
         print("faster-whisper needs an older PyAV (" + str(e)[:80] + "), installing av<19 ...")
         subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--user", "--only-binary=:all:", "av<19"])
+        try:
+            __import__("faster_whisper"); print("faster-whisper: OK")
+        except Exception:
+            print("! faster-whisper still does not load. Run setup again, or ask Claude to help."); ok = False
     try:
         __import__("cv2"); print("opencv: OK")
     except ImportError:
         print("Installing opencv (face close-ups) ...")
-        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--user", "opencv-python-headless>=4.8", "numpy"])
+        if subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--user", "opencv-python-headless>=4.8", "numpy"]).returncode != 0:
+            print("! Could not install opencv. Check your internet, then run setup again."); ok = False
     for d in ("masuk", "broll", "siap", "rujukan", "muzik"):
         os.makedirs(os.path.join(ROOT, d), exist_ok=True)
     print("READY" if ok else "NOT READY (fix the ! lines above)")
@@ -448,7 +458,7 @@ def cmd_edit(a):
     outs = [out916]
     if a.also_45:
         out45 = os.path.join(out_dir, name + "_4x5.mp4")
-        run(["ffmpeg", "-y", "-v", "error", "-i", out916, "-vf", "crop=1080:1350:0:(ih-1350)/2", "-c:a", "copy",
+        run(["ffmpeg", "-y", "-v", "error", "-i", out916, "-vf", "crop=1080:1350:0:" + str(CROP45_Y), "-c:a", "copy",
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", out45])
         outs.append(out45)
     report = {"input": src, "before_s": round(total, 1), "after_s": round(new_total, 1), "cuts": len(segs) - 1,
@@ -493,8 +503,8 @@ def drop_stutters(words):
         out.append(w)
     return out
 
-def keep_segments2(words, total, gap=0.30, pre=0.08, post=0.12, tail=0.6):
-    ws = [w for w in words if norm(w["w"]) not in FILLERS]
+def keep_segments2(words, total, gap=0.30, pre=0.08, post=0.12, tail=0.6, drop_fillers=True):
+    ws = [w for w in words if not (drop_fillers and norm(w["w"]) in FILLERS)]
     if not ws: return [(0.0, total)]
     segs, s, e = [], max(0, ws[0]["s"] - pre), ws[0]["e"] + post
     for w in ws[1:]:
@@ -504,8 +514,10 @@ def keep_segments2(words, total, gap=0.30, pre=0.08, post=0.12, tail=0.6):
     segs.append((s, min(e + tail, total)))
     return [(a, b) for a, b in segs if b - a > 0.2]
 
-def plan_shots(segs, words, fps, hook_secs):
-    """Shot changes only at segment joins, sentence/phrase starts and tip words; 1.4-5.5 s each."""
+def plan_shots(segs, words, fps, hook_secs, target=3.0):
+    """Shot changes only at segment joins, sentence/phrase starts and tip words; 1.4-5.5 s each,
+    aiming for about `target` seconds per shot (--shot-secs)."""
+    target = min(max(target, 1.6), 5.0)
     cands = set()
     for i, w in enumerate(words):
         prev = words[i - 1] if i else None
@@ -516,12 +528,12 @@ def plan_shots(segs, words, fps, hook_secs):
     for a, b in segs:
         t = a
         inner = sorted(c for c in cands if a + 1.4 <= c <= b - 1.4)
-        while b - t > 5.5 or (inner and b - t > 4.0):
+        while b - t > 5.5 or (inner and b - t > target + 1.0):
             choices = [c for c in inner if c - t >= 1.4 and b - c >= 1.4 and c - t <= 5.5]
             if not choices:
                 choices = [round(w["s"] - 0.07, 3) for w in words if t + 2.5 <= w["s"] - 0.07 <= min(t + 5.5, b - 1.4)]
                 if not choices: break
-            c = min(choices, key=lambda c: abs((c - t) - 3.0))
+            c = min(choices, key=lambda c: abs((c - t) - target))
             shots.append((t, c)); t = c
             inner = [x for x in inner if x > c]
             if not inner and b - t > 5.5: inner = []
@@ -658,8 +670,11 @@ def cmd_edit_creator(a):
     raw = [dict(w) for w in data["words"]]
     raw = apply_fixes(raw, a.fix)
     SW, SH, fps = facetrack.ffprobe(src)
-    segs = keep_segments2(raw, total, a.gap) if not a.no_cut else [(0.0, total)]
-    shots = plan_shots(segs, raw, fps, a.hook_secs)
+    if a.zoom != 1.25 or a.no_upper:
+        print("Note: --zoom and --no-upper only change --style tebal/kotak/minimal. The creator style already "
+              "switches wide/medium/close shots by face tracking.")
+    segs = keep_segments2(raw, total, a.gap, post=a.pad, drop_fillers=not a.keep_fillers) if not a.no_cut else [(0.0, total)]
+    shots = plan_shots(segs, raw, fps, a.hook_secs, a.shot_secs)
     segs = [(s, e) for s, e, _ in shots]           # frame-snapped; audio follows the same cuts
     new_total = sum(e - s for s, e in segs)
     # words on the new timeline (captions), stutters removed
@@ -752,7 +767,7 @@ def cmd_edit_creator(a):
     outs = [out916]
     if a.also_45:
         out45 = os.path.join(out_dir, name + "_4x5.mp4")
-        run(["ffmpeg", "-y", "-v", "error", "-i", out916, "-vf", "crop=1080:1350:0:(ih-1350)/2", "-c:a", "copy",
+        run(["ffmpeg", "-y", "-v", "error", "-i", out916, "-vf", "crop=1080:1350:0:" + str(CROP45_Y), "-c:a", "copy",
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", out45])
         outs.append(out45)
     report = {"input": src, "before_s": round(total, 1), "after_s": round(new_total, 1),
@@ -910,12 +925,12 @@ def main():
     e.add_argument("--hook", help="title box shown at the start (max ~8 words)")
     e.add_argument("--hook-secs", type=float, default=2.6)
     e.add_argument("--style", choices=list(STYLES), default="creator")
-    e.add_argument("--shot-secs", type=float, default=3.5, help="creator style: switch wide/close about this often")
+    e.add_argument("--shot-secs", type=float, default=3.0, help="creator style: switch wide/close about this often (1.6-5 s)")
     e.add_argument("--music", help="music file (royalty-free), ducked under your voice")
     e.add_argument("--music-vol", type=float, default=0.15)
     e.add_argument("--cta", help="end card text, e.g. 'Komen SARAPAN'")
     e.add_argument("--keywords", help="comma list of words to colour, e.g. protein,nasi,7kg")
-    e.add_argument("--zoom", type=float, default=1.25, help="punch-in on every 2nd cut; 1 = off")
+    e.add_argument("--zoom", type=float, default=1.25, help="tebal/kotak/minimal styles: punch-in on every 2nd cut; 1 = off")
     e.add_argument("--gap", type=float, default=0.30, help="cut pauses longer than this (s)")
     e.add_argument("--pad", type=float, default=0.12)
     e.add_argument("--keep-fillers", action="store_true")
